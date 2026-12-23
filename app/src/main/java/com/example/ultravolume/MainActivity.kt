@@ -95,8 +95,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xFF080A0D.toInt()
-        window.navigationBarColor = 0xFF080A0D.toInt()
+        window.statusBarColor = 0xFF100B18.toInt()
+        window.navigationBarColor = 0xFF100B18.toInt()
         selectedDbTenths = soundPrefs.getInt("digital_attenuation_db_tenths", 0).coerceIn(-600, 0)
         buildInterface()
         syncSystemVolumeSlider()
@@ -110,12 +110,12 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
-            setBackgroundColor(0xFF080A0D.toInt())
+            setBackgroundColor(0xFF100B18.toInt())
         }
 
         root.addView(text("ENHANCED SOUND", 24f, 0xFFFFFFFF.toInt(), true), matchWrap())
         root.addView(space(6))
-        root.addView(text("MUSIC PLAYER • ULTRA LOW", 12f, 0xFFB58CFF.toInt(), true), matchWrap())
+        root.addView(text("MUSIC PLAYER • ULTRA LOW", 12f, 0xFFB78CFF.toInt(), true), matchWrap())
         root.addView(space(18))
 
         val addMusic = Button(this).apply {
@@ -139,7 +139,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(openVideoButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
         root.addView(space(18))
 
-        artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF171923.toInt()) }
+        artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF241832.toInt()) }
         root.addView(artworkView, LinearLayout.LayoutParams(dp(160), dp(160)))
         root.addView(space(10))
         nowPlayingText = text("Ничего не воспроизводится", 16f, 0xFFFFFFFF.toInt(), true)
@@ -151,7 +151,7 @@ class MainActivity : AppCompatActivity() {
         playerView = PlayerView(this).apply {
             useController = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            setBackgroundColor(0xFF11131A.toInt())
+            setBackgroundColor(0xFF1A1324.toInt())
         }
         root.addView(playerView, LinearLayout.LayoutParams.MATCH_PARENT, dp(190))
         root.addView(space(10))
@@ -241,8 +241,8 @@ class MainActivity : AppCompatActivity() {
         volumeBar = SeekBar(this).apply {
             max = 600
             progress = selectedDbTenths + 600
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
-            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFB78CFF.toInt())
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB78CFF.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     selectedDbTenths = (progress - 600).coerceIn(-600, 0)
@@ -262,8 +262,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(systemVolumeText, matchWrap())
         systemVolumeBar = SeekBar(this).apply {
             max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
-            thumbTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFB78CFF.toInt())
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB78CFF.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     systemVolumeText.text = "$progress%"
@@ -282,13 +282,41 @@ class MainActivity : AppCompatActivity() {
         root.addView(space(12))
         root.addView(text("Музыкальный плеер воспроизводит выбранные локальные файлы. Цифровое приглушение работает только внутри Enhanced Sound, а не в других приложениях.", 11f, 0xFF858D98.toInt()), matchWrap())
 
+        stylePurpleSpotify(root)
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(root)
-            setBackgroundColor(0xFF080A0D.toInt())
+            setBackgroundColor(0xFF100B18.toInt())
         })
     }
 
+
+
+    // Dark, Spotify-inspired visual theme with violet as the only accent.
+    private fun stylePurpleSpotify(view: View) {
+        if (view is Button) {
+            val label = view.text?.toString().orEmpty()
+            val primary = label.contains("Добавить музыку") || label.contains("Найти музыку")
+            val color = if (primary) 0xFF7C3AED.toInt() else 0xFF291B38.toInt()
+            view.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), if (primary) 0xFF9B6BFF.toInt() else 0xFF49345F.toInt())
+            }
+            view.setTextColor(0xFFF7F1FF.toInt())
+            view.textSize = 14f
+            view.isAllCaps = false
+            view.elevation = dp(2).toFloat()
+        } else if (view is SeekBar) {
+            val accent = android.content.res.ColorStateList.valueOf(0xFFB78CFF.toInt())
+            view.progressTintList = accent
+            view.thumbTintList = accent
+            view.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF49345F.toInt())
+        }
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) stylePurpleSpotify(view.getChildAt(i))
+        }
+    }
 
     private fun requestMusicAccessAndScan() {
         if (checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
