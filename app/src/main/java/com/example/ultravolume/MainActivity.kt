@@ -392,9 +392,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun uniqueByContent(candidates: List<Uri>): List<Uri> {
-        val seen = HashSet<String>()
+        // Most files have a unique size. Only read and hash files when another
+        // candidate has the same size, avoiding unnecessary full-file scans.
+        val sizes = HashMap<Uri, Long>()
+        val sizeCounts = HashMap<Long, Int>()
+        candidates.forEach { uri ->
+            try {
+                contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                        val size = cursor.getLong(0)
+                        sizes[uri] = size
+                        sizeCounts[size] = (sizeCounts[size] ?: 0) + 1
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        val hashesBySize = HashMap<Long, HashSet<String>>()
         val unique = ArrayList<Uri>()
         candidates.forEach { uri ->
+            val size = sizes[uri]
+            if (size != null && sizeCounts[size] == 1) {
+                unique.add(uri)
+                return@forEach
+            }
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(uri)?.use { input ->
@@ -406,7 +426,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 } ?: return@forEach
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (seen.add(hash)) unique.add(uri)
+                val key = size ?: -1L
+                if (hashesBySize.getOrPut(key) { HashSet() }.add(hash)) unique.add(uri)
             } catch (_: Exception) {
                 // Skip unreadable files rather than risk adding an unverified duplicate.
             }
