@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
         buildInterface()
         syncSystemVolumeSlider()
         updateVolume()
-        statusText.text = "Ищу музыку на телефоне…"
+        statusText.text = "Подготавливаю медиатеку…"
         requestMusicAccessAndScan()
     }
 
