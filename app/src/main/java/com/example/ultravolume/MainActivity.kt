@@ -45,6 +45,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseButton: Button
     private lateinit var queueContainer: LinearLayout
     private lateinit var playlistSummaryText: TextView
+    private lateinit var libraryContent: View
+    private var largeArtworkView: ImageView? = null
+    private var largeTitleView: TextView? = null
+    private var renderedTrackCount = 0
     private var player: MediaController? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var sleepTimer: CountDownTimer? = null
@@ -142,11 +146,14 @@ class MainActivity : AppCompatActivity() {
 
         artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF241832.toInt()); setImageResource(R.drawable.ic_music_placeholder) }
         root.addView(artworkView, LinearLayout.LayoutParams(dp(160), dp(160)))
+        artworkView.visibility = View.GONE
         root.addView(space(10))
         nowPlayingText = text("Ничего не воспроизводится", 16f, 0xFFFFFFFF.toInt(), true)
         root.addView(nowPlayingText, matchWrap())
+        nowPlayingText.visibility = View.GONE
         playbackInfoText = text("Скорость: 1.0×", 12f, 0xFFB7BDC6.toInt())
         root.addView(playbackInfoText, matchWrap())
+        playbackInfoText.visibility = View.GONE
         root.addView(space(10))
 
         playerView = PlayerView(this).apply {
@@ -155,6 +162,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF1A1324.toInt())
         }
         root.addView(playerView, LinearLayout.LayoutParams.MATCH_PARENT, dp(190))
+        playerView.visibility = View.GONE
         root.addView(space(10))
 
         val controls = LinearLayout(this).apply {
@@ -181,6 +189,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { player?.seekToNextMediaItem() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(controls, matchWrap())
+        controls.visibility = View.GONE
         root.addView(space(6))
 
         val modes = LinearLayout(this).apply { gravity = Gravity.CENTER }
@@ -211,6 +220,7 @@ class MainActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(modes, matchWrap())
+        modes.visibility = View.GONE
         val extraControls = LinearLayout(this).apply { gravity = Gravity.CENTER }
         extraControls.addView(Button(this).apply {
             text = "Скорость 1.0×"
@@ -229,8 +239,11 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSleepTimerDialog() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(extraControls, matchWrap())
+        extraControls.visibility = View.GONE
         root.addView(space(14))
 
+        root.addView(Button(this).apply { text = "▶ Открыть плеер"; isAllCaps = false; setOnClickListener { showPlayerScreen() } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        root.addView(space(10))
         root.addView(text("ПЛЕЙЛИСТ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
         playlistSummaryText = text("Треков пока нет", 12f, 0xFFB78CFF.toInt())
         root.addView(playlistSummaryText, matchWrap())
@@ -286,11 +299,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(text("Музыкальный плеер воспроизводит выбранные локальные файлы. Цифровое приглушение работает только внутри Enhanced Sound, а не в других приложениях.", 11f, 0xFF858D98.toInt()), matchWrap())
 
         stylePurpleSpotify(root)
-        setContentView(ScrollView(this).apply {
-            isFillViewport = true
-            addView(root)
-            setBackgroundColor(0xFF100B18.toInt())
-        })
+        libraryContent = ScrollView(this).apply { isFillViewport = true; addView(root); setBackgroundColor(0xFF100B18.toInt()) }
+        setContentView(libraryContent)
     }
 
 
@@ -447,12 +457,18 @@ class MainActivity : AppCompatActivity() {
     private fun renderPlaylist() {
         if (!::queueContainer.isInitialized) return
         queueContainer.removeAllViews()
-        playlistSummaryText.text = "Всего треков: ${playlist.size}" + if (playlist.size > 30) " • показаны первые 30" else ""
-        playlist.take(30).forEachIndexed { index, uri ->
+        renderedTrackCount = 0
+        playlistSummaryText.text = "Всего треков: ${playlist.size}"
+        val end = minOf(renderedTrackCount + 50, playlist.size)
+        for (index in renderedTrackCount until end) {
+            val uri = playlist[index]
             val title = displayName(uri)
             val item = Button(this).apply {
                 text = "${index + 1}. $title"
                 isAllCaps = false
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(18), dp(10), dp(18), dp(10))
                 gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener {
                     player?.seekTo(index, 0L); player?.play()
@@ -460,7 +476,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             stylePurpleSpotify(item)
-            queueContainer.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+            queueContainer.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(68))
+        }
+        renderedTrackCount = end
+        if (renderedTrackCount < playlist.size) {
+            val more = Button(this).apply { text = "Показать ещё (${playlist.size - renderedTrackCount})"; isAllCaps = false; setOnClickListener { renderedTrackCount += 50; renderPlaylist() } }
+            stylePurpleSpotify(more)
+            queueContainer.addView(more, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
         }
     }
 
@@ -485,8 +507,8 @@ class MainActivity : AppCompatActivity() {
                 if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
             } catch (_: Exception) { null }
             runOnUiThread {
-                if (bitmap != null) artworkView.setImageBitmap(bitmap)
-                else artworkView.setImageResource(R.drawable.ic_music_placeholder)
+                if (bitmap != null) { artworkView.setImageBitmap(bitmap); largeArtworkView?.setImageBitmap(bitmap) }
+                else { artworkView.setImageResource(R.drawable.ic_music_placeholder); largeArtworkView?.setImageResource(R.drawable.ic_music_placeholder) }
             }
         }.start()
     }
@@ -511,13 +533,40 @@ class MainActivity : AppCompatActivity() {
     private fun updateNowPlaying() {
         val p = player ?: return
         val index = p.currentMediaItemIndex
-        nowPlayingText.text = if (index in playlist.indices) {
-            "СЕЙЧАС ИГРАЕТ\n${index + 1}. ${displayName(playlist[index])}"
-        } else "Ничего не воспроизводится"
+        val title = if (index in playlist.indices) displayName(playlist[index]) else "Ничего не воспроизводится"
+        nowPlayingText.text = title
+        largeTitleView?.text = title
     }
 
     private fun updatePlayButton() {
         if (::playPauseButton.isInitialized) playPauseButton.text = if (player?.isPlaying == true) "Ⅱ Пауза" else "▶ Играть"
+    }
+
+    private fun showPlayerScreen() {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(22), dp(20), dp(22), dp(24)); setBackgroundColor(0xFF100B18.toInt()) }
+        page.addView(Button(this).apply { text = "‹ Библиотека"; isAllCaps = false; setOnClickListener { setContentView(libraryContent) } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+        page.addView(space(24))
+        largeArtworkView = ImageView(this).apply { setImageResource(R.drawable.ic_music_placeholder); scaleType = ImageView.ScaleType.CENTER_CROP }
+        page.addView(largeArtworkView, LinearLayout.LayoutParams.MATCH_PARENT, dp(300))
+        page.addView(space(22))
+        largeTitleView = text("Выбери трек", 20f, 0xFFFFFFFF.toInt(), true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        page.addView(largeTitleView, matchWrap())
+        page.addView(space(8))
+        page.addView(text("ENHANCED SOUND", 13f, 0xFFB78CFF.toInt()), matchWrap())
+        page.addView(space(24))
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        controls.addView(Button(this).apply { text = "⏮"; setOnClickListener { player?.seekToPreviousMediaItem() } }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        controls.addView(Button(this).apply { text = if (player?.isPlaying == true) "Ⅱ" else "▶"; textSize = 22f; setOnClickListener { player?.let { if (it.isPlaying) it.pause() else it.play() }; text = if (player?.isPlaying == true) "Ⅱ" else "▶" } }, LinearLayout.LayoutParams(0, dp(64), 1.3f))
+        controls.addView(Button(this).apply { text = "⏭"; setOnClickListener { player?.seekToNextMediaItem() } }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        page.addView(controls, matchWrap())
+        page.addView(space(18))
+        page.addView(Button(this).apply { text = "Перемешать"; isAllCaps = false; setOnClickListener { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        page.addView(Button(this).apply { text = "Повтор"; isAllCaps = false; setOnClickListener { player?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF } } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        page.addView(Button(this).apply { text = "Скорость"; isAllCaps = false; setOnClickListener { playbackSpeedIndex = (playbackSpeedIndex + 1) % playbackSpeeds.size; val speed = playbackSpeeds[playbackSpeedIndex]; player?.setPlaybackSpeed(speed); text = "Скорость ${speed}×" } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        page.addView(Button(this).apply { text = "Таймер сна"; isAllCaps = false; setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        stylePurpleSpotify(page)
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(page); setBackgroundColor(0xFF100B18.toInt()) })
+        loadArtwork(); updateNowPlaying()
     }
 
     private fun syncSystemVolumeSlider() {
