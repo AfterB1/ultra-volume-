@@ -1,7 +1,9 @@
 package com.example.ultravolume
 
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -14,6 +16,9 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 class VioletActivity : AppCompatActivity() {
     private lateinit var messages: LinearLayout
@@ -22,6 +27,7 @@ class VioletActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private var player: MediaController? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+    private val violetPrefs by lazy { getSharedPreferences("violet_server", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,14 +49,14 @@ class VioletActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(0xFFFFFFFF.toInt())
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        header.addView(TextView(this).apply {
-            text = "● Помощник Enhanced Sound"
+        header.addView(Button(this).apply {
+            text = "⚙ Сервер"
             textSize = 11f
-            setTextColor(0xFFB78CFF.toInt())
-        })
+            setOnClickListener { showServerSettings() }
+        }, LinearLayout.LayoutParams.WRAP_CONTENT, dp(42))
         root.addView(header)
         status = TextView(this).apply {
-            text = "Команды плеера доступны. Свободный ИИ-диалог подключим через защищённый сервер."
+            text = "Команды плеера доступны. Настрой локальный сервер для свободного диалога."
             textSize = 12f
             setTextColor(0xFFB7A9C8.toInt())
             setPadding(0, dp(5), 0, dp(10))
@@ -102,18 +108,108 @@ class VioletActivity : AppCompatActivity() {
         setContentView(root)
         style(root)
 
-        addMessage("Вайолет", "Привет! Я Вайолет. Уже могу выполнять команды музыкального плеера. Попробуй написать: «включи музыку», «пауза» или «следующий трек».", false)
+        addMessage("Вайолет", "Привет! Я Вайолет. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
+        refreshServerStatus()
 
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture?.addListener({
             try {
                 player = controllerFuture?.get()
-                status.text = "Плеер подключён • команды готовы"
+                status.text = "Плеер подключён • " + serverStatusText()
             } catch (_: Exception) {
-                status.text = "Не удалось подключиться к плееру. Попробуй перезапустить приложение."
+                status.text = "Плеер пока недоступен • " + serverStatusText()
             }
         }, MoreExecutors.directExecutor())
+    }
+
+    private fun serverStatusText(): String =
+        if (violetPrefs.getString("base_url", "").orEmpty().isBlank()) "сервер не настроен"
+        else "локальный сервер настроен"
+
+    private fun refreshServerStatus() {
+        if (::status.isInitialized) status.text = serverStatusText()
+    }
+
+    private fun showServerSettings() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val urlInput = EditText(this).apply {
+            hint = "http://192.168.1.10:8000"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(violetPrefs.getString("base_url", ""))
+        }
+        val tokenInput = EditText(this).apply {
+            hint = "Локальный токен доступа"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            setText(violetPrefs.getString("local_token", ""))
+        }
+        fields.addView(TextView(this).apply { text = "Адрес компьютера (одна Wi-Fi-сеть)"; setTextColor(0xFFB7A9C8.toInt()) })
+        fields.addView(urlInput)
+        fields.addView(TextView(this).apply { text = "Токен из файла .env на компьютере"; setTextColor(0xFFB7A9C8.toInt()) })
+        fields.addView(tokenInput)
+        AlertDialog.Builder(this)
+            .setTitle("Подключение Вайолет")
+            .setMessage("Укажи локальный адрес компьютера и тот же токен, который задан в VIOLET_LOCAL_TOKEN.")
+            .setView(fields)
+            .setNegativeButton("Отмена", null)
+            .setNeutralButton("Проверить") { _, _ ->
+                violetPrefs.edit()
+                    .putString("base_url", urlInput.text.toString().trim().trimEnd('/'))
+                    .putString("local_token", tokenInput.text.toString().trim())
+                    .apply()
+                refreshServerStatus()
+                checkServer()
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                violetPrefs.edit()
+                    .putString("base_url", urlInput.text.toString().trim().trimEnd('/'))
+                    .putString("local_token", tokenInput.text.toString().trim())
+                    .apply()
+                refreshServerStatus()
+                addMessage("Вайолет", "Настройки локального сервера сохранены. Нажми «Проверить» в настройках, чтобы проверить связь.", false)
+            }
+            .show()
+    }
+
+    private fun checkServer() {
+        val base = violetPrefs.getString("base_url", "").orEmpty()
+        if (base.isBlank()) {
+            addMessage("Вайолет", "Сначала укажи адрес компьютера.", false)
+            return
+        }
+        status.text = "Проверяю локальный сервер…"
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$base/health").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val code = connection.responseCode
+                runOnUiThread {
+                    if (code in 200..299) {
+                        status.text = "Локальный сервер доступен"
+                        addMessage("Вайолет", "Связь с компьютером установлена. Можно задавать вопросы.", false)
+                    } else {
+                        status.text = "Сервер ответил с ошибкой: $code"
+                        addMessage("Вайолет", "Проверка сервера завершилась с кодом $code.", false)
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    status.text = "Не удалось связаться с сервером"
+                    addMessage("Вайолет", "Не вижу сервер. Проверь, что он запущен, адрес IP верный и телефон с компьютером подключены к одной Wi-Fi-сети.", false)
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
     }
 
     private fun sendCurrentMessage() {
@@ -127,7 +223,7 @@ class VioletActivity : AppCompatActivity() {
         addMessage("Вы", message, true)
         val q = message.lowercase(java.util.Locale("ru", "RU"))
         val p = player
-        val reply: String = when {
+        val reply: String? = when {
             listOf("следующ", "дальше", "next").any { q.contains(it) } -> {
                 if (p == null) "Плеер ещё подключается. Повтори команду через секунду."
                 else { p.seekToNextMediaItem(); p.play(); "Переключаю на следующий трек. 🎵" }
@@ -165,10 +261,53 @@ class VioletActivity : AppCompatActivity() {
                 }
             }
             q.contains("привет") || q.contains("здравств") -> "Привет! 💜 Чем займёмся — музыкой или настройками плеера?"
-            q.contains("помощ") || q.contains("что уме") -> "Пока я умею управлять воспроизведением: запускать и ставить на паузу, переключать треки, включать перемешивание и повтор. Для свободных ответов нужен ИИ-сервер."
-            else -> "Я получила сообщение, но пока не подключена к ИИ-серверу и не могу сформировать свободный ответ. Сейчас доступны команды плеера: «включи музыку», «пауза», «следующий трек», «предыдущий трек», «перемешай», «повтор»."
+            q.contains("помощ") || q.contains("что уме") -> "Я управляю воспроизведением и могу вести свободный диалог через настроенный локальный сервер. Для подключения нажми «Сервер»."
+            else -> null
         }
-        addMessage("Вайолет", reply, false)
+        if (reply != null) addMessage("Вайолет", reply, false) else sendToServer(message)
+    }
+
+    private fun sendToServer(message: String) {
+        val base = violetPrefs.getString("base_url", "").orEmpty()
+        val localToken = violetPrefs.getString("local_token", "").orEmpty()
+        if (base.isBlank() || localToken.isBlank()) {
+            addMessage("Вайолет", "Чтобы ответить на такой вопрос, сначала настрой локальный сервер: нажми «Сервер» и укажи адрес компьютера и токен.", false)
+            return
+        }
+        status.text = "Вайолет думает…"
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$base/chat").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10000
+                    readTimeout = 60000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Authorization", "Bearer $localToken")
+                }
+                val payload = JSONObject().put("message", message).toString().toByteArray(Charsets.UTF_8)
+                connection.setFixedLengthStreamingMode(payload.size)
+                connection.outputStream.use { it.write(payload) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                val answer = JSONObject(body).optString("reply").trim()
+                if (answer.isBlank()) throw IllegalStateException("Empty response")
+                runOnUiThread {
+                    status.text = "Вайолет подключена к локальному ИИ"
+                    addMessage("Вайолет", answer, false)
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    status.text = "Ошибка соединения с ИИ-сервером"
+                    addMessage("Вайолет", "Не получилось получить ответ. Проверь адрес, токен, подключение к Wi-Fi и работу сервера на компьютере.", false)
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
     }
 
     private fun addMessage(author: String, body: String, fromUser: Boolean) {
@@ -219,9 +358,9 @@ class VioletActivity : AppCompatActivity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        controller?.release()
-        controller = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        player = null
         super.onDestroy()
     }
 }
