@@ -63,7 +63,7 @@ class VioletActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(12))
         }
         scroll.addView(messages)
-        root.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val suggestions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         listOf("Включи музыку", "Пауза", "Следующий трек").forEach { label ->
