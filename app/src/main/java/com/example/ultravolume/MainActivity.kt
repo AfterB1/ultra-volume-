@@ -173,13 +173,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncSystemVolumeSlider() {
-        val levels = systemStreams.mapNotNull { stream ->
+        val levels = mutableListOf<Float>()
+        for (stream in systemStreams) {
             try {
                 val max = audioManager.getStreamMaxVolume(stream)
-                if (max > 0) audioManager.getStreamVolume(stream).toFloat() / max else null
-            } catch (_: Exception) { null }
+                if (max > 0) {
+                    levels.add(audioManager.getStreamVolume(stream).toFloat() / max.toFloat())
+                }
+            } catch (_: Exception) {
+                // Ignore streams unavailable on this device.
+            }
         }
-        val percent = if (levels.isNotEmpty()) (levels.average() * 100).roundToInt() else 0
+        val percent = if (levels.isNotEmpty()) {
+            ((levels.sum() / levels.size.toFloat()) * 100f).roundToInt()
+        } else {
+            0
+        }
         systemVolumeBar.progress = percent
         systemVolumeText.text = "$percent%"
     }
