@@ -1,6 +1,11 @@
 package com.example.ultravolume
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.os.Build
+import android.provider.MediaStore
+import java.security.MessageDigest
 import android.net.Uri
 import android.os.Bundle
 import android.os.CountDownTimer
@@ -57,16 +62,23 @@ class MainActivity : AppCompatActivity() {
         AudioManager.STREAM_DTMF
     )
 
+    private val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    private val requestAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanDeviceMusic() else statusText.text = "Разреши доступ к аудио, чтобы найти музыку на телефоне."
+    }
+
     private val openAudio = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            playlist.clear()
             uris.forEach { uri ->
-                try {
-                    contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (_: Exception) { }
-                playlist.add(uri)
+                try { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             }
-            startPlaylist()
+            statusText.text = "Проверяю выбранные файлы на дубликаты…"
+            deduplicateUris(uris) { unique ->
+                playlist.clear()
+                playlist.addAll(unique)
+                startPlaylist()
+                statusText.text = "Добавлено уникальных файлов: ${unique.size}"
+            }
         }
     }
 
@@ -89,7 +101,8 @@ class MainActivity : AppCompatActivity() {
         buildInterface()
         syncSystemVolumeSlider()
         updateVolume()
-        statusText.text = "Добавь музыку из памяти телефона — можно выбрать сразу несколько треков."
+        statusText.text = "Ищу музыку на телефоне…"
+        requestMusicAccessAndScan()
     }
 
     private fun buildInterface() {
@@ -111,6 +124,12 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openAudio.launch(arrayOf("audio/*")) }
         }
         root.addView(addMusic, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+        root.addView(space(6))
+        root.addView(Button(this).apply {
+            text = "⌕ Найти музыку на телефоне"
+            isAllCaps = false
+            setOnClickListener { requestMusicAccessAndScan() }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
         root.addView(space(8))
         val openVideoButton = Button(this).apply {
             text = "Открыть видео"
@@ -268,6 +287,83 @@ class MainActivity : AppCompatActivity() {
             addView(root)
             setBackgroundColor(0xFF080A0D.toInt())
         })
+    }
+
+
+    private fun requestMusicAccessAndScan() {
+        if (checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            scanDeviceMusic()
+        } else {
+            requestAudioPermission.launch(audioPermission)
+        }
+    }
+
+    private fun scanDeviceMusic() {
+        statusText.text = "Сканирую медиатеку телефона и проверяю повторы…"
+        Thread {
+            val found = mutableListOf<Uri>()
+            try {
+                val projection = arrayOf(MediaStore.Audio.Media._ID)
+                contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    " ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                )?.use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idColumn)
+                        found.add(Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { statusText.text = "Не удалось просканировать медиатеку: ${e.javaClass.simpleName}" }
+                return@Thread
+            }
+            val unique = uniqueByContent(found)
+            runOnUiThread {
+                playlist.clear()
+                playlist.addAll(unique)
+                renderPlaylist()
+                if (unique.isNotEmpty()) {
+                    startPlaylist()
+                    statusText.text = "Найдено аудио: ${found.size}, уникальных: ${unique.size}"
+                } else {
+                    statusText.text = "Аудиофайлы не найдены. Проверь разрешение или добавь файлы вручную."
+                }
+            }
+        }.start()
+    }
+
+    private fun deduplicateUris(candidates: List<Uri>, onComplete: (List<Uri>) -> Unit) {
+        Thread {
+            val unique = uniqueByContent(candidates)
+            runOnUiThread { onComplete(unique) }
+        }.start()
+    }
+
+    private fun uniqueByContent(candidates: List<Uri>): List<Uri> {
+        val seen = HashSet<String>()
+        val unique = ArrayList<Uri>()
+        candidates.forEach { uri ->
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                } ?: return@forEach
+                val hash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (seen.add(hash)) unique.add(uri)
+            } catch (_: Exception) {
+                // Skip unreadable files rather than risk adding an unverified duplicate.
+            }
+        }
+        return unique
     }
 
     private fun startPlaylist() {
