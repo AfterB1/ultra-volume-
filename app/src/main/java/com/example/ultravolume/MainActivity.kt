@@ -121,7 +121,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(text("ENHANCED SOUND", 24f, 0xFFFFFFFF.toInt(), true), matchWrap())
         root.addView(space(6))
         root.addView(text("MUSIC PLAYER • ULTRA LOW", 12f, 0xFFB78CFF.toInt(), true), matchWrap())
-        root.addView(space(18))
+        root.addView(space(10))
+        root.addView(Button(this).apply {
+            text = "☷ Все разделы"
+            isAllCaps = false
+            setOnClickListener { showAllSectionsScreen() }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        root.addView(space(10))
 
         val addMusic = Button(this).apply {
             text = "＋ Добавить музыку"
@@ -572,6 +578,54 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePlayButton() {
         if (::playPauseButton.isInitialized) playPauseButton.text = if (player?.isPlaying == true) "Ⅱ Пауза" else "▶ Играть"
+    }
+
+    private fun showAllSectionsScreen() {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(24), dp(22), dp(24))
+            setBackgroundColor(0xFF100B18.toInt())
+        }
+        page.addView(text("ВСЕ РАЗДЕЛЫ", 23f, 0xFFFFFFFF.toInt(), true), matchWrap())
+        page.addView(space(8))
+        page.addView(text("Выбери нужный раздел Enhanced Sound", 13f, 0xFFB7BDC6.toInt()), matchWrap())
+        page.addView(space(22))
+        page.addView(Button(this).apply {
+            text = "♫ Музыкальная библиотека"
+            isAllCaps = false
+            setOnClickListener { setContentView(libraryContent) }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        page.addView(space(10))
+        page.addView(Button(this).apply {
+            text = "▶ Музыкальный плеер"
+            isAllCaps = false
+            setOnClickListener { showPlayerScreen() }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        page.addView(space(10))
+        page.addView(Button(this).apply {
+            text = "⌕ Поиск музыки онлайн"
+            isAllCaps = false
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity, MusicSearchActivity::class.java)) }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        page.addView(space(10))
+        page.addView(Button(this).apply {
+            text = "✦ Вайолет — ИИ-помощник"
+            isAllCaps = false
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity, VioletActivity::class.java)) }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        page.addView(space(22))
+        page.addView(Button(this).apply {
+            text = "‹ Назад"
+            isAllCaps = false
+            setOnClickListener { setContentView(libraryContent) }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        stylePurpleSpotify(page)
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(page)
+            setBackgroundColor(0xFF100B18.toInt())
+        })
     }
 
     private fun showPlayerScreen() {
