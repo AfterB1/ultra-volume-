@@ -1,8 +1,9 @@
 package com.example.ultravolume
 
-import android.net.Uri
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -13,6 +14,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlin.math.pow
@@ -23,32 +25,43 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var playerView: PlayerView
-    private var player: ExoPlayer? = null
-    private var selectedPercent = 20
     private lateinit var systemVolumeText: TextView
     private lateinit var systemVolumeBar: SeekBar
+    private lateinit var nowPlayingText: TextView
+    private lateinit var playPauseButton: Button
+    private lateinit var queueContainer: LinearLayout
+    private var player: ExoPlayer? = null
+    private var selectedPercent = 100
+    private val playlist = mutableListOf<Uri>()
     private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val systemStreams = intArrayOf(
-        AudioManager.STREAM_MUSIC,
-        AudioManager.STREAM_RING,
-        AudioManager.STREAM_ALARM,
-        AudioManager.STREAM_NOTIFICATION,
-        AudioManager.STREAM_SYSTEM,
-        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING,
+        AudioManager.STREAM_ALARM, AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_SYSTEM, AudioManager.STREAM_VOICE_CALL,
         AudioManager.STREAM_DTMF
     )
 
-    private val openMedia = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    private val openAudio = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            playlist.clear()
+            uris.forEach { uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) { }
+                playlist.add(uri)
+            }
+            startPlaylist()
+        }
+    }
+
+    private val openVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-                // Some document providers do not offer persistable permissions.
-            }
-            playMedia(uri)
+                contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) { }
+            playlist.clear()
+            playlist.add(uri)
+            startPlaylist()
         }
     }
 
@@ -57,9 +70,9 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = 0xFF080A0D.toInt()
         window.navigationBarColor = 0xFF080A0D.toInt()
         buildInterface()
-        updateVolume()
         syncSystemVolumeSlider()
-        statusText.text = "Открой аудио- или видеофайл, чтобы слушать его тише обычного минимума."
+        updateVolume()
+        statusText.text = "Добавь музыку из памяти телефона — можно выбрать сразу несколько треков."
     }
 
     private fun buildInterface() {
@@ -70,22 +83,122 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF080A0D.toInt())
         }
 
-        root.addView(text("ULTRA VOLUME", 24f, 0xFFFFFFFF.toInt(), true), matchWrap())
-        root.addView(space(8))
-        root.addView(text("ULTRA LOW PLAYER", 12f, 0xFF35D07F.toInt(), true), matchWrap())
+        root.addView(text("ENHANCED SOUND", 24f, 0xFFFFFFFF.toInt(), true), matchWrap())
+        root.addView(space(6))
+        root.addView(text("MUSIC PLAYER • ULTRA LOW", 12f, 0xFFB58CFF.toInt(), true), matchWrap())
         root.addView(space(18))
 
-        val openButton = Button(this).apply {
-            text = "ОТКРЫТЬ МУЗЫКУ ИЛИ ВИДЕО"
+        val addMusic = Button(this).apply {
+            text = "＋ Добавить музыку"
             isAllCaps = false
-            setOnClickListener { openMedia.launch(arrayOf("audio/*", "video/*")) }
+            setOnClickListener { openAudio.launch(arrayOf("audio/*")) }
         }
-        root.addView(openButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
-        root.addView(space(22))
+        root.addView(addMusic, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+        root.addView(space(8))
+        val openVideoButton = Button(this).apply {
+            text = "Открыть видео"
+            isAllCaps = false
+            setOnClickListener { openVideo.launch(arrayOf("video/*")) }
+        }
+        root.addView(openVideoButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        root.addView(space(18))
 
-        root.addView(text("ОБЩАЯ ГРОМКОСТЬ ТЕЛЕФОНА", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        nowPlayingText = text("Ничего не воспроизводится", 16f, 0xFFFFFFFF.toInt(), true)
+        root.addView(nowPlayingText, matchWrap())
+        root.addView(space(10))
+
+        playerView = PlayerView(this).apply {
+            useController = false
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            setBackgroundColor(0xFF11131A.toInt())
+        }
+        root.addView(playerView, LinearLayout.LayoutParams.MATCH_PARENT, dp(190))
+        root.addView(space(10))
+
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+        controls.addView(Button(this).apply {
+            text = "⏮"
+            contentDescription = "Предыдущий трек"
+            setOnClickListener { player?.seekToPreviousMediaItem() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        playPauseButton = Button(this).apply {
+            text = "▶"
+            contentDescription = "Воспроизвести или поставить на паузу"
+            setOnClickListener {
+                player?.let { if (it.isPlaying) it.pause() else it.play() }
+                updatePlayButton()
+            }
+        }
+        controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(48), 1.2f))
+        controls.addView(Button(this).apply {
+            text = "⏭"
+            contentDescription = "Следующий трек"
+            setOnClickListener { player?.seekToNextMediaItem() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        root.addView(controls, matchWrap())
         root.addView(space(6))
-        systemVolumeText = text("Загрузка…", 34f, 0xFFFFFFFF.toInt(), true)
+
+        val modes = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        modes.addView(Button(this).apply {
+            text = "Перемешать"
+            isAllCaps = false
+            setOnClickListener {
+                player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+                statusText.text = if (player?.shuffleModeEnabled == true) "Перемешивание включено" else "Обычный порядок"
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        modes.addView(Button(this).apply {
+            text = "Повтор"
+            isAllCaps = false
+            setOnClickListener {
+                player?.let {
+                    it.repeatMode = when (it.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    statusText.text = when (it.repeatMode) {
+                        Player.REPEAT_MODE_ALL -> "Повтор всего плейлиста"
+                        Player.REPEAT_MODE_ONE -> "Повтор одного трека"
+                        else -> "Повтор выключен"
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        root.addView(modes, matchWrap())
+        root.addView(space(14))
+
+        root.addView(text("ПЛЕЙЛИСТ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(queueContainer, matchWrap())
+        root.addView(space(16))
+
+        root.addView(text("ЦИФРОВОЕ ПРИГЛУШЕНИЕ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        valueText = text("100%", 42f, 0xFFFFFFFF.toInt(), true)
+        root.addView(valueText, matchWrap())
+        volumeBar = SeekBar(this).apply {
+            max = 100
+            progress = selectedPercent
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    selectedPercent = progress
+                    updateVolume()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        root.addView(volumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        root.addView(text("100% — исходный звук • 0% — почти полная тишина", 11f, 0xFF9299A3.toInt()), matchWrap())
+        root.addView(space(18))
+
+        root.addView(text("СИСТЕМНАЯ ГРОМКОСТЬ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        systemVolumeText = text("Загрузка…", 28f, 0xFFFFFFFF.toInt(), true)
         root.addView(systemVolumeText, matchWrap())
         systemVolumeBar = SeekBar(this).apply {
             max = 100
@@ -101,75 +214,88 @@ class MainActivity : AppCompatActivity() {
             })
         }
         root.addView(systemVolumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
-        root.addView(text(
-            "Меняет системные уровни музыки, звонка, уведомлений, будильника и других доступных каналов. 0% — беззвучно; ниже аппаратного нуля Android опустить нельзя.",
-            11f, 0xFF9299A3.toInt()
-        ), matchWrap())
-        root.addView(space(18))
+        root.addView(text("Этот ползунок меняет доступные системные уровни, но не опускает их ниже нуля.", 11f, 0xFF9299A3.toInt()), matchWrap())
+        root.addView(space(12))
 
-        playerView = PlayerView(this).apply {
-            useController = true
-            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            setBackgroundColor(0xFF000000.toInt())
-        }
-        root.addView(playerView, LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
-        root.addView(space(22))
-
-        root.addView(text("ДОПОЛНИТЕЛЬНОЕ СНИЖЕНИЕ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
-        root.addView(space(8))
-        valueText = text("20%", 48f, 0xFFFFFFFF.toInt(), true)
-        root.addView(valueText, matchWrap())
-        root.addView(space(6))
-
-        volumeBar = SeekBar(this).apply {
-            max = 100
-            progress = selectedPercent
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
-            thumbTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    selectedPercent = progress
-                    updateVolume()
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        root.addView(volumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
-        root.addView(space(4))
-        root.addView(text("0% — почти тишина     100% — исходная громкость", 11f, 0xFF9299A3.toInt()), matchWrap())
-        root.addView(space(18))
-
-        statusText = text("Готово", 13f, 0xFFB7BDC6.toInt())
+        statusText = text("Готово", 12f, 0xFFB7BDC6.toInt())
         root.addView(statusText, matchWrap())
-        root.addView(space(16))
-        root.addView(text(
-            "Важно: Ultra Low обрабатывает только файлы, которые воспроизводятся внутри этого плеера. Звук YouTube, TikTok, Spotify и других отдельных приложений эта версия не меняет. Файл выбирается через системное окно Android; доступ к нему предоставляешь ты сам.",
-            12f, 0xFF858D98.toInt()
-        ), matchWrap())
+        root.addView(space(12))
+        root.addView(text("Музыкальный плеер воспроизводит выбранные локальные файлы. Цифровое приглушение работает только внутри Enhanced Sound, а не в других приложениях.", 11f, 0xFF858D98.toInt()), matchWrap())
 
-        val scroll = ScrollView(this).apply {
+        setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(root)
             setBackgroundColor(0xFF080A0D.toInt())
-        }
-        setContentView(scroll)
+        })
     }
 
-    private fun playMedia(uri: Uri) {
+    private fun startPlaylist() {
+        if (playlist.isEmpty()) return
         try {
             releasePlayer()
             val newPlayer = ExoPlayer.Builder(this).build()
             player = newPlayer
             playerView.player = newPlayer
             newPlayer.volume = gainForPercent(selectedPercent)
-            newPlayer.setMediaItem(MediaItem.fromUri(uri))
+            newPlayer.setMediaItems(playlist.map { MediaItem.fromUri(it) })
+            newPlayer.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    updateNowPlaying()
+                    renderPlaylist()
+                }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    updatePlayButton()
+                }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) updateNowPlaying()
+                }
+            })
             newPlayer.prepare()
             newPlayer.playWhenReady = true
-            statusText.text = "Файл открыт. Ползунок меняет громкость только этого плеера."
+            renderPlaylist()
+            updateNowPlaying()
+            updatePlayButton()
+            statusText.text = "Загружено треков: ${playlist.size}"
         } catch (e: Exception) {
-            statusText.text = "Не удалось открыть файл: ${e.javaClass.simpleName}"
+            statusText.text = "Не удалось открыть файлы: ${e.javaClass.simpleName}"
         }
+    }
+
+    private fun renderPlaylist() {
+        if (!::queueContainer.isInitialized) return
+        queueContainer.removeAllViews()
+        playlist.forEachIndexed { index, uri ->
+            val title = displayName(uri)
+            val item = Button(this).apply {
+                text = "${index + 1}. $title"
+                isAllCaps = false
+                gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener { player?.seekTo(index, 0L); player?.play() }
+            }
+            queueContainer.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        var name: String? = null
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) name = cursor.getString(0)
+            }
+        } catch (_: Exception) { }
+        return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Аудиофайл"
+    }
+
+    private fun updateNowPlaying() {
+        val p = player ?: return
+        val index = p.currentMediaItemIndex
+        nowPlayingText.text = if (index in playlist.indices) {
+            "СЕЙЧАС ИГРАЕТ\n${index + 1}. ${displayName(playlist[index])}"
+        } else "Ничего не воспроизводится"
+    }
+
+    private fun updatePlayButton() {
+        if (::playPauseButton.isInitialized) playPauseButton.text = if (player?.isPlaying == true) "Ⅱ" else "▶"
     }
 
     private fun syncSystemVolumeSlider() {
@@ -177,18 +303,10 @@ class MainActivity : AppCompatActivity() {
         for (stream in systemStreams) {
             try {
                 val max = audioManager.getStreamMaxVolume(stream)
-                if (max > 0) {
-                    levels.add(audioManager.getStreamVolume(stream).toFloat() / max.toFloat())
-                }
-            } catch (_: Exception) {
-                // Ignore streams unavailable on this device.
-            }
+                if (max > 0) levels.add(audioManager.getStreamVolume(stream).toFloat() / max.toFloat())
+            } catch (_: Exception) { }
         }
-        val percent = if (levels.isNotEmpty()) {
-            ((levels.sum() / levels.size.toFloat()) * 100f).roundToInt()
-        } else {
-            0
-        }
+        val percent = if (levels.isNotEmpty()) ((levels.sum() / levels.size) * 100f).roundToInt() else 0
         systemVolumeBar.progress = percent
         systemVolumeText.text = "$percent%"
     }
@@ -197,29 +315,26 @@ class MainActivity : AppCompatActivity() {
         systemStreams.forEach { stream ->
             try {
                 val max = audioManager.getStreamMaxVolume(stream)
-                val target = (max * percent.coerceIn(0, 100) / 100f).roundToInt()
-                audioManager.setStreamVolume(stream, target, 0)
-            } catch (_: Exception) {
-                // Android/OEM may restrict individual streams.
-            }
+                audioManager.setStreamVolume(stream, (max * percent.coerceIn(0, 100) / 100f).roundToInt(), 0)
+            } catch (_: Exception) { }
         }
     }
 
     private fun updateVolume() {
-        valueText.text = "$selectedPercent%"
+        if (::valueText.isInitialized) valueText.text = "$selectedPercent%"
         player?.volume = gainForPercent(selectedPercent)
     }
 
-    // Slider maps to -60 dB .. 0 dB, attenuating audio inside this player.
     private fun gainForPercent(percent: Int): Float {
         val decibels = -60f + (percent.coerceIn(0, 100) * 0.6f)
-        return 10.0.pow((decibels / 20.0).toDouble()).toFloat().coerceIn(0f, 1f)
+        return 10.0.pow(decibels / 20.0).toFloat().coerceIn(0f, 1f)
     }
 
     private fun releasePlayer() {
-        playerView.player = null
+        if (::playerView.isInitialized) playerView.player = null
         player?.release()
         player = null
+        updatePlayButton()
     }
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
@@ -236,8 +351,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     )
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
