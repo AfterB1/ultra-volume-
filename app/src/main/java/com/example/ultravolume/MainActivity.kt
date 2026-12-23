@@ -457,10 +457,9 @@ class MainActivity : AppCompatActivity() {
     private fun renderPlaylist() {
         if (!::queueContainer.isInitialized) return
         queueContainer.removeAllViews()
-        renderedTrackCount = 0
         playlistSummaryText.text = "Всего треков: ${playlist.size}"
-        val end = minOf(renderedTrackCount + 50, playlist.size)
-        for (index in renderedTrackCount until end) {
+        val end = minOf(maxOf(50, renderedTrackCount), playlist.size)
+        for (index in 0 until end) {
             val uri = playlist[index]
             val title = displayName(uri)
             val item = Button(this).apply {
@@ -473,6 +472,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     player?.seekTo(index, 0L); player?.play()
                     statusText.text = "Воспроизводится: $title"
+                    showPlayerScreen()
                 }
             }
             stylePurpleSpotify(item)
