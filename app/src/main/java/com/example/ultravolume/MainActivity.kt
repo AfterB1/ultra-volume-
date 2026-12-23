@@ -3,6 +3,13 @@ package com.example.ultravolume
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.CountDownTimer
+import android.content.ComponentName
+import android.graphics.BitmapFactory
+import android.widget.ImageView
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.MoreExecutors
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
@@ -28,9 +35,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var systemVolumeText: TextView
     private lateinit var systemVolumeBar: SeekBar
     private lateinit var nowPlayingText: TextView
+    private lateinit var artworkView: ImageView
+    private lateinit var playbackInfoText: TextView
     private lateinit var playPauseButton: Button
     private lateinit var queueContainer: LinearLayout
-    private var player: ExoPlayer? = null
+    private var player: MediaController? = null
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+    private var sleepTimer: CountDownTimer? = null
+    private var sleepTimerEndAt = 0L
+    private val playbackSpeeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)
+    private var playbackSpeedIndex = 2
     // Stored in tenths of a decibel: -600 = -60.0 dB, 0 = 0 dB.
     private var selectedDbTenths = 0
     private val soundPrefs by lazy { getSharedPreferences("sound_settings", MODE_PRIVATE) }
@@ -106,8 +120,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(openVideoButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
         root.addView(space(18))
 
+        artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF171923.toInt()) }
+        root.addView(artworkView, LinearLayout.LayoutParams(dp(160), dp(160)))
+        root.addView(space(10))
         nowPlayingText = text("Ничего не воспроизводится", 16f, 0xFFFFFFFF.toInt(), true)
         root.addView(nowPlayingText, matchWrap())
+        playbackInfoText = text("Скорость: 1.0×", 12f, 0xFFB7BDC6.toInt())
+        root.addView(playbackInfoText, matchWrap())
         root.addView(space(10))
 
         playerView = PlayerView(this).apply {
@@ -172,6 +191,24 @@ class MainActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(modes, matchWrap())
+        val extraControls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        extraControls.addView(Button(this).apply {
+            text = "Скорость 1.0×"
+            isAllCaps = false
+            setOnClickListener {
+                playbackSpeedIndex = (playbackSpeedIndex + 1) % playbackSpeeds.size
+                val speed = playbackSpeeds[playbackSpeedIndex]
+                player?.setPlaybackSpeed(speed)
+                text = "Скорость ${speed}×"
+                playbackInfoText.text = "Скорость: ${speed}×"
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        extraControls.addView(Button(this).apply {
+            text = "Таймер сна"
+            isAllCaps = false
+            setOnClickListener { showSleepTimerDialog() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        root.addView(extraControls, matchWrap())
         root.addView(space(14))
 
         root.addView(text("ПЛЕЙЛИСТ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
@@ -237,29 +274,37 @@ class MainActivity : AppCompatActivity() {
         if (playlist.isEmpty()) return
         try {
             releasePlayer()
-            val newPlayer = ExoPlayer.Builder(this).build()
-            player = newPlayer
-            playerView.player = newPlayer
-            newPlayer.volume = gainForDecibels(selectedDbTenths)
-            newPlayer.setMediaItems(playlist.map { MediaItem.fromUri(it) })
-            newPlayer.addListener(object : Player.Listener {
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    updateNowPlaying()
-                    renderPlaylist()
+            val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+            controllerFuture = MediaController.Builder(this, token).buildAsync()
+            controllerFuture!!.addListener({
+                try {
+                    val controller = controllerFuture!!.get()
+                    player = controller
+                    playerView.player = controller
+                    controller.volume = gainForDecibels(selectedDbTenths)
+                    controller.setMediaItems(playlist.map { uri ->
+                        val title = displayName(uri)
+                        MediaItem.Builder().setUri(uri).setMediaMetadata(
+                            androidx.media3.common.MediaMetadata.Builder().setTitle(title).build()
+                        ).build()
+                    })
+                    controller.addListener(object : Player.Listener {
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            updateNowPlaying(); renderPlaylist(); loadArtwork()
+                        }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlayButton() }
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) { updateNowPlaying(); loadArtwork() }
+                        }
+                    })
+                    controller.prepare()
+                    controller.playWhenReady = true
+                    renderPlaylist(); updateNowPlaying(); updatePlayButton(); loadArtwork()
+                    statusText.text = "Загружено треков: ${playlist.size}"
+                } catch (e: Exception) {
+                    statusText.text = "Не удалось запустить плеер: ${e.javaClass.simpleName}"
                 }
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updatePlayButton()
-                }
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) updateNowPlaying()
-                }
-            })
-            newPlayer.prepare()
-            newPlayer.playWhenReady = true
-            renderPlaylist()
-            updateNowPlaying()
-            updatePlayButton()
-            statusText.text = "Загружено треков: ${playlist.size}"
+            }, MoreExecutors.directExecutor())
         } catch (e: Exception) {
             statusText.text = "Не удалось открыть файлы: ${e.javaClass.simpleName}"
         }
@@ -288,6 +333,40 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) { }
         return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Аудиофайл"
+    }
+
+    private fun loadArtwork() {
+        val uri = playlist.getOrNull(player?.currentMediaItemIndex ?: -1) ?: return
+        Thread {
+            val bitmap = try {
+                val retriever = android.media.MediaMetadataRetriever()
+                retriever.setDataSource(this, uri)
+                val bytes = retriever.embeddedPicture
+                retriever.release()
+                if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+            } catch (_: Exception) { null }
+            runOnUiThread {
+                if (bitmap != null) artworkView.setImageBitmap(bitmap)
+                else artworkView.setImageDrawable(null)
+            }
+        }.start()
+    }
+
+    private fun showSleepTimerDialog() {
+        val options = arrayOf("Выключить таймер", "Через 15 минут", "Через 30 минут", "Через 45 минут", "Через 60 минут")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Таймер сна")
+            .setItems(options) { _, which ->
+                sleepTimer?.cancel(); sleepTimer = null; sleepTimerEndAt = 0L
+                val minutes = when (which) { 1 -> 15L; 2 -> 30L; 3 -> 45L; 4 -> 60L; else -> 0L }
+                if (minutes > 0) {
+                    sleepTimerEndAt = System.currentTimeMillis() + minutes * 60_000L
+                    sleepTimer = object : CountDownTimer(minutes * 60_000L, 1000L) {
+                        override fun onTick(millisUntilFinished: Long) { statusText.text = "Таймер сна: ${millisUntilFinished / 60_000} мин ${millisUntilFinished % 60_000 / 1000} сек" }
+                        override fun onFinish() { player?.pause(); statusText.text = "Таймер сна завершён"; sleepTimerEndAt = 0L }
+                    }.start()
+                } else statusText.text = "Таймер сна выключен"
+            }.show()
     }
 
     private fun updateNowPlaying() {
@@ -367,11 +446,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        releasePlayer()
+        // Playback is owned by PlaybackService and continues while this screen is backgrounded.
     }
 
     override fun onDestroy() {
+        sleepTimer?.cancel()
         releasePlayer()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onDestroy()
     }
 }
