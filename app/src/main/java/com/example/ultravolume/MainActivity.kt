@@ -1,6 +1,7 @@
 package com.example.ultravolume
 
 import android.net.Uri
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -24,6 +25,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private var player: ExoPlayer? = null
     private var selectedPercent = 20
+    private lateinit var systemVolumeText: TextView
+    private lateinit var systemVolumeBar: SeekBar
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private val systemStreams = intArrayOf(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.STREAM_RING,
+        AudioManager.STREAM_ALARM,
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_SYSTEM,
+        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.STREAM_DTMF
+    )
 
     private val openMedia = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -45,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = 0xFF080A0D.toInt()
         buildInterface()
         updateVolume()
+        syncSystemVolumeSlider()
         statusText.text = "Открой аудио- или видеофайл, чтобы слушать его тише обычного минимума."
     }
 
@@ -67,7 +81,31 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openMedia.launch(arrayOf("audio/*", "video/*")) }
         }
         root.addView(openButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
-        root.addView(space(16))
+        root.addView(space(22))
+
+        root.addView(text("ОБЩАЯ ГРОМКОСТЬ ТЕЛЕФОНА", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        root.addView(space(6))
+        systemVolumeText = text("Загрузка…", 34f, 0xFFFFFFFF.toInt(), true)
+        root.addView(systemVolumeText, matchWrap())
+        systemVolumeBar = SeekBar(this).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFF35D07F.toInt())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    systemVolumeText.text = "$progress%"
+                    if (fromUser) setAllSystemVolumes(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        root.addView(systemVolumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        root.addView(text(
+            "Меняет системные уровни музыки, звонка, уведомлений, будильника и других доступных каналов. 0% — беззвучно; ниже аппаратного нуля Android опустить нельзя.",
+            11f, 0xFF9299A3.toInt()
+        ), matchWrap())
+        root.addView(space(18))
 
         playerView = PlayerView(this).apply {
             useController = true
@@ -131,6 +169,30 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "Файл открыт. Ползунок меняет громкость только этого плеера."
         } catch (e: Exception) {
             statusText.text = "Не удалось открыть файл: ${e.javaClass.simpleName}"
+        }
+    }
+
+    private fun syncSystemVolumeSlider() {
+        val levels = systemStreams.mapNotNull { stream ->
+            try {
+                val max = audioManager.getStreamMaxVolume(stream)
+                if (max > 0) audioManager.getStreamVolume(stream).toFloat() / max else null
+            } catch (_: Exception) { null }
+        }
+        val percent = if (levels.isNotEmpty()) (levels.average() * 100).roundToInt() else 0
+        systemVolumeBar.progress = percent
+        systemVolumeText.text = "$percent%"
+    }
+
+    private fun setAllSystemVolumes(percent: Int) {
+        systemStreams.forEach { stream ->
+            try {
+                val max = audioManager.getStreamMaxVolume(stream)
+                val target = (max * percent.coerceIn(0, 100) / 100f).roundToInt()
+                audioManager.setStreamVolume(stream, target, 0)
+            } catch (_: Exception) {
+                // Android/OEM may restrict individual streams.
+            }
         }
     }
 
