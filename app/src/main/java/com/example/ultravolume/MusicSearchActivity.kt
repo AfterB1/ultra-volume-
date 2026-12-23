@@ -80,7 +80,7 @@ class MusicSearchActivity : AppCompatActivity() {
         root.addView(status)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(results); isFillViewport = true }
-        root.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
@@ -189,7 +189,7 @@ class MusicSearchActivity : AppCompatActivity() {
         card.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(actions)
         style(card)
-        val params = LinearLayout.LayoutParams.MATCH_PARENT, dp(92)
+        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(92))
         params.bottomMargin = dp(8)
         results.addView(card, params)
     }
