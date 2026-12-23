@@ -559,7 +559,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateNowPlaying() {
         val p = player ?: return
         val index = p.currentMediaItemIndex
-        val title = if (index in playlist.indices) displayName(playlist[index]) else "Ничего не воспроизводится"
+        val metadataTitle = p.currentMediaItem?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+        val title = metadataTitle ?: if (index in playlist.indices) displayName(playlist[index]) else "Ничего не воспроизводится"
         nowPlayingText.text = title
         largeTitleView?.text = title
     }
