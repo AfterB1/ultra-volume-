@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     @RequiresApi(Build.VERSION_CODES.P)
     private fun enableGlobalEffect() {
         try {
-            val effect = DynamicsProcessing(0)
+            val effect = DynamicsProcessing(0, 0)
             effect.setInputGainAllChannelsTo(gainDbForPercent(selectedPercent))
             effect.enabled = true
             if (!effect.hasControl()) {
