@@ -29,9 +29,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
 
 
-def verify_local_request(request: Request) -> str:
-    if not LOCAL_TOKEN or len(LOCAL_TOKEN) < 24 or LOCAL_TOKEN == "replace-with-a-long-random-token":
-        raise HTTPException(status_code=503, detail="Server token is not configured")
+def verify_private_client(request: Request) -> str:
     host = request.client.host if request.client else ""
     try:
         address = ipaddress.ip_address(host)
@@ -39,6 +37,13 @@ def verify_local_request(request: Request) -> str:
         raise HTTPException(status_code=403, detail="Local network only")
     if not (address.is_private or address.is_loopback):
         raise HTTPException(status_code=403, detail="Local network only")
+    return host
+
+
+def verify_local_request(request: Request) -> str:
+    host = verify_private_client(request)
+    if not LOCAL_TOKEN or len(LOCAL_TOKEN) < 24 or LOCAL_TOKEN == "replace-with-a-long-random-token":
+        raise HTTPException(status_code=503, detail="Server token is not configured")
 
     supplied = request.headers.get("authorization", "")
     expected = f"Bearer {LOCAL_TOKEN}"
@@ -56,7 +61,8 @@ def verify_local_request(request: Request) -> str:
 
 
 @app.get("/health")
-def health():
+def health(request: Request):
+    verify_private_client(request)
     return {"ok": True, "service": "violet-local", "model": MODEL}
 
 
