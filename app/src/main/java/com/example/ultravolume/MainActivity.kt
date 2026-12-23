@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playbackInfoText: TextView
     private lateinit var playPauseButton: Button
     private lateinit var queueContainer: LinearLayout
+    private lateinit var playlistSummaryText: TextView
     private var player: MediaController? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var sleepTimer: CountDownTimer? = null
@@ -139,7 +140,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(openVideoButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
         root.addView(space(18))
 
-        artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF241832.toInt()) }
+        artworkView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF241832.toInt()); setImageResource(R.drawable.ic_music_placeholder) }
         root.addView(artworkView, LinearLayout.LayoutParams(dp(160), dp(160)))
         root.addView(space(10))
         nowPlayingText = text("Ничего не воспроизводится", 16f, 0xFFFFFFFF.toInt(), true)
@@ -166,7 +167,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { player?.seekToPreviousMediaItem() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         playPauseButton = Button(this).apply {
-            text = "▶"
+            text = "▶ Играть"
             contentDescription = "Воспроизвести или поставить на паузу"
             setOnClickListener {
                 player?.let { if (it.isPlaying) it.pause() else it.play() }
@@ -231,6 +232,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(space(14))
 
         root.addView(text("ПЛЕЙЛИСТ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        playlistSummaryText = text("Треков пока нет", 12f, 0xFFB78CFF.toInt())
+        root.addView(playlistSummaryText, matchWrap())
         queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(queueContainer, matchWrap())
         root.addView(space(16))
@@ -295,14 +298,19 @@ class MainActivity : AppCompatActivity() {
     // Dark, Spotify-inspired visual theme with violet as the only accent.
     private fun stylePurpleSpotify(view: View) {
         if (view is Button) {
+            view.isFocusable = true
+            view.isClickable = true
             val label = view.text?.toString().orEmpty()
             val primary = label.contains("Добавить музыку") || label.contains("Найти музыку")
             val color = if (primary) 0xFF7C3AED.toInt() else 0xFF291B38.toInt()
-            view.background = android.graphics.drawable.GradientDrawable().apply {
+            val shape = android.graphics.drawable.GradientDrawable().apply {
                 setColor(color)
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), if (primary) 0xFF9B6BFF.toInt() else 0xFF49345F.toInt())
             }
+            view.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x66D8BFFF.toInt()), shape, null
+            )
             view.setTextColor(0xFFF7F1FF.toInt())
             view.textSize = 14f
             view.isAllCaps = false
@@ -329,6 +337,7 @@ class MainActivity : AppCompatActivity() {
     private fun scanDeviceMusic() {
         statusText.text = "Сканирую медиатеку телефона и проверяю повторы…"
         Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             val found = mutableListOf<Uri>()
             try {
                 val projection = arrayOf(MediaStore.Audio.Media._ID)
@@ -366,6 +375,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun deduplicateUris(candidates: List<Uri>, onComplete: (List<Uri>) -> Unit) {
         Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             val unique = uniqueByContent(candidates)
             runOnUiThread { onComplete(unique) }
         }.start()
@@ -437,14 +447,19 @@ class MainActivity : AppCompatActivity() {
     private fun renderPlaylist() {
         if (!::queueContainer.isInitialized) return
         queueContainer.removeAllViews()
-        playlist.forEachIndexed { index, uri ->
+        playlistSummaryText.text = "Всего треков: ${playlist.size}" + if (playlist.size > 30) " • показаны первые 30" else ""
+        playlist.take(30).forEachIndexed { index, uri ->
             val title = displayName(uri)
             val item = Button(this).apply {
                 text = "${index + 1}. $title"
                 isAllCaps = false
                 gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { player?.seekTo(index, 0L); player?.play() }
+                setOnClickListener {
+                    player?.seekTo(index, 0L); player?.play()
+                    statusText.text = "Воспроизводится: $title"
+                }
             }
+            stylePurpleSpotify(item)
             queueContainer.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
         }
     }
@@ -471,7 +486,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) { null }
             runOnUiThread {
                 if (bitmap != null) artworkView.setImageBitmap(bitmap)
-                else artworkView.setImageDrawable(null)
+                else artworkView.setImageResource(R.drawable.ic_music_placeholder)
             }
         }.start()
     }
@@ -502,7 +517,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePlayButton() {
-        if (::playPauseButton.isInitialized) playPauseButton.text = if (player?.isPlaying == true) "Ⅱ" else "▶"
+        if (::playPauseButton.isInitialized) playPauseButton.text = if (player?.isPlaying == true) "Ⅱ Пауза" else "▶ Играть"
     }
 
     private fun syncSystemVolumeSlider() {
