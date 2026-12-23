@@ -1,7 +1,7 @@
 package com.example.ultravolume
 
-import android.media.audiofx.DynamicsProcessing
-import android.os.Build
+import android.content.Context
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -9,27 +9,35 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
+    private lateinit var audioManager: AudioManager
     private lateinit var valueText: TextView
     private lateinit var statusText: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var toggleButton: Button
     private var effectEnabled = false
-    private var selectedPercent = 10
-    private var globalEffect: DynamicsProcessing? = null
+    private var selectedPercent = 100
+    private var originalVolume = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         window.statusBarColor = 0xFF080A0D.toInt()
         window.navigationBarColor = 0xFF080A0D.toInt()
+        selectedPercent = currentMediaPercent()
         buildInterface()
-        updateToggle()
         updateValueLabel()
-        statusText.text = "Нажми «Включить», чтобы попробовать системное снижение звука."
+        updateToggle()
+        statusText.text = "Готово. Регулятор меняет системную громкость мультимедиа."
+    }
+
+    private fun currentMediaPercent(): Int {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (current * 100f / max).roundToInt()
     }
 
     private fun buildInterface() {
@@ -41,12 +49,11 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(text("ULTRA VOLUME", 22f, 0xFFFFFFFF.toInt(), true), matchWrap())
         root.addView(space(30))
-        root.addView(text("SYSTEM-WIDE QUIET MODE", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
+        root.addView(text("MEDIA VOLUME", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
         root.addView(space(10))
-        valueText = text("10%", 54f, 0xFFFFFFFF.toInt(), true)
+        valueText = text("$selectedPercent%", 54f, 0xFFFFFFFF.toInt(), true)
         root.addView(valueText, matchWrap())
         root.addView(space(12))
-
         volumeBar = SeekBar(this).apply {
             max = 100
             progress = selectedPercent
@@ -56,7 +63,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     selectedPercent = progress
                     updateValueLabel()
-                    if (effectEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) applyGlobalEffect()
+                    if (fromUser && effectEnabled) applySystemVolume()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -64,91 +71,45 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(volumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
         root.addView(space(6))
-        root.addView(text("0% — почти без звука     100% — без снижения", 11f, 0xFF9299A3.toInt()), matchWrap())
+        root.addView(text("Управляет общей громкостью музыки и видео Android", 11f, 0xFF9299A3.toInt()), matchWrap())
         root.addView(space(24))
-
         toggleButton = Button(this).apply {
             isAllCaps = false
             textSize = 15f
             setOnClickListener {
-                if (effectEnabled) disableGlobalEffect()
-                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) enableGlobalEffect()
-                else statusText.text = "Для этого эффекта требуется Android 9 или новее."
+                if (effectEnabled) {
+                    effectEnabled = false
+                    statusText.text = "Ручное управление выключено. Текущая громкость сохранена."
+                } else {
+                    effectEnabled = true
+                    applySystemVolume()
+                    statusText.text = "Системная громкость мультимедиа изменена."
+                }
+                updateToggle()
             }
         }
         root.addView(toggleButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
         root.addView(space(20))
-        statusText = text("Готово к запуску", 13f, 0xFFB7BDC6.toInt())
+        statusText = text("Готово", 13f, 0xFFB7BDC6.toInt())
         root.addView(statusText, matchWrap())
         root.addView(space(22))
         root.addView(text(
-            "Экспериментальный системный аудиоэффект. Android и прошивка Honor могут не разрешить обработку общего звукового выхода. Если эффект не поддерживается, приложение покажет сообщение. Совместимость со всеми приложениями не гарантируется.",
+            "Ограничение Android: это меняет системную громкость мультимедиа для приложений, которые используют стандартный аудиопоток. Ползунок не может опустить звук ниже минимального аппаратного уровня. Дополнительное программное ослабление звука других приложений без поддержки системы, root или специального аудиомаршрута недоступно.",
             12f, 0xFF858D98.toInt()
         ), matchWrap())
         setContentView(root)
     }
 
-    @RequiresApi(Build.VERSION_CODES.P)
-    private fun enableGlobalEffect() {
-        try {
-            val effect = DynamicsProcessing(0, 0)
-            effect.setInputGainAllChannelsTo(gainDbForPercent(selectedPercent))
-            effect.enabled = true
-            if (!effect.hasControl()) {
-                effect.enabled = false
-                effect.release()
-                statusText.text = "Система не передала приложению управление общим аудиоэффектом. Универсальный режим недоступен на этой прошивке."
-                effectEnabled = false
-                updateToggle()
-                return
-            }
-            globalEffect?.release()
-            globalEffect = effect
-            effectEnabled = true
-            statusText.text = "Эффект создан. Проверь звук в другом приложении; работа зависит от прошивки Honor."
-            updateToggle()
-        } catch (e: Exception) {
-            globalEffect?.release()
-            globalEffect = null
-            effectEnabled = false
-            updateToggle()
-            statusText.text = "Android/Honor не разрешил системный эффект (" + e.javaClass.simpleName + "). Другие приложения не изменены."
-        }
+    private fun applySystemVolume() {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (selectedPercent * max / 100f).roundToInt().coerceIn(0, max)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
     }
-
-    @RequiresApi(Build.VERSION_CODES.P)
-    private fun applyGlobalEffect() {
-        try {
-            val effect = globalEffect
-            if (effect == null || !effect.hasControl()) {
-                statusText.text = "Нет управления системным эффектом. Попробуй выключить и включить его снова."
-                return
-            }
-            effect.setInputGainAllChannelsTo(gainDbForPercent(selectedPercent))
-            statusText.text = "Уровень эффекта обновлён. Проверь звук в другом приложении."
-        } catch (e: Exception) {
-            statusText.text = "Не удалось изменить системный эффект: " + e.javaClass.simpleName + "."
-        }
-    }
-
-    private fun disableGlobalEffect() {
-        try {
-            globalEffect?.enabled = false
-            globalEffect?.release()
-        } catch (_: Exception) {}
-        globalEffect = null
-        effectEnabled = false
-        statusText.text = "Эффект выключен."
-        updateToggle()
-    }
-
-    private fun gainDbForPercent(percent: Int): Float =
-        -60f + (percent.coerceIn(0, 100) / 100f) * 60f
 
     private fun updateValueLabel() { valueText.text = "$selectedPercent%" }
 
     private fun updateToggle() {
-        toggleButton.text = if (effectEnabled) "ВЫКЛЮЧИТЬ ЭФФЕКТ" else "ВКЛЮЧИТЬ ЭФФЕКТ"
+        toggleButton.text = if (effectEnabled) "ВЫКЛЮЧИТЬ УПРАВЛЕНИЕ" else "ВКЛЮЧИТЬ УПРАВЛЕНИЕ"
         toggleButton.setTextColor(if (effectEnabled) 0xFF35D07F.toInt() else 0xFFFFFFFF.toInt())
         toggleButton.setBackgroundColor(0xFF1B2026.toInt())
     }
@@ -171,12 +132,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
+    override fun onResume() {
+        super.onResume()
+        if (::volumeBar.isInitialized && !effectEnabled) {
+            selectedPercent = currentMediaPercent()
+            volumeBar.progress = selectedPercent
+            updateValueLabel()
+        }
+    }
+
     override fun onDestroy() {
-        try {
-            globalEffect?.enabled = false
-            globalEffect?.release()
-        } catch (_: Exception) {}
-        globalEffect = null
         super.onDestroy()
     }
 }
