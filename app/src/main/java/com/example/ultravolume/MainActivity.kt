@@ -31,7 +31,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseButton: Button
     private lateinit var queueContainer: LinearLayout
     private var player: ExoPlayer? = null
-    private var selectedPercent = 100
+    // Stored in tenths of a decibel: -600 = -60.0 dB, 0 = 0 dB.
+    private var selectedDbTenths = 0
+    private val soundPrefs by lazy { getSharedPreferences("sound_settings", MODE_PRIVATE) }
     private val playlist = mutableListOf<Uri>()
     private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val systemStreams = intArrayOf(
@@ -69,6 +71,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF080A0D.toInt()
         window.navigationBarColor = 0xFF080A0D.toInt()
+        selectedDbTenths = soundPrefs.getInt("digital_attenuation_db_tenths", 0).coerceIn(-600, 0)
         buildInterface()
         syncSystemVolumeSlider()
         updateVolume()
@@ -177,16 +180,17 @@ class MainActivity : AppCompatActivity() {
         root.addView(space(16))
 
         root.addView(text("ЦИФРОВОЕ ПРИГЛУШЕНИЕ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
-        valueText = text("100%", 42f, 0xFFFFFFFF.toInt(), true)
+        valueText = text(formatDecibels(selectedDbTenths), 42f, 0xFFFFFFFF.toInt(), true)
         root.addView(valueText, matchWrap())
         volumeBar = SeekBar(this).apply {
-            max = 100
-            progress = selectedPercent
+            max = 600
+            progress = selectedDbTenths + 600
             progressTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
             thumbTintList = android.content.res.ColorStateList.valueOf(0xFFB58CFF.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    selectedPercent = progress
+                    selectedDbTenths = (progress - 600).coerceIn(-600, 0)
+                    if (fromUser) soundPrefs.edit().putInt("digital_attenuation_db_tenths", selectedDbTenths).apply()
                     updateVolume()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -194,7 +198,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         root.addView(volumeBar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
-        root.addView(text("100% — исходный звук • 0% — почти полная тишина", 11f, 0xFF9299A3.toInt()), matchWrap())
+        root.addView(text("−60 dB — почти тишина • 0 dB — исходный звук", 11f, 0xFF9299A3.toInt()), matchWrap())
         root.addView(space(18))
 
         root.addView(text("СИСТЕМНАЯ ГРОМКОСТЬ", 12f, 0xFFB7BDC6.toInt(), true), matchWrap())
@@ -236,7 +240,7 @@ class MainActivity : AppCompatActivity() {
             val newPlayer = ExoPlayer.Builder(this).build()
             player = newPlayer
             playerView.player = newPlayer
-            newPlayer.volume = gainForPercent(selectedPercent)
+            newPlayer.volume = gainForDecibels(selectedDbTenths)
             newPlayer.setMediaItems(playlist.map { MediaItem.fromUri(it) })
             newPlayer.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -321,12 +325,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateVolume() {
-        if (::valueText.isInitialized) valueText.text = "$selectedPercent%"
-        player?.volume = gainForPercent(selectedPercent)
+        if (::valueText.isInitialized) valueText.text = formatDecibels(selectedDbTenths)
+        player?.volume = gainForDecibels(selectedDbTenths)
     }
 
-    private fun gainForPercent(percent: Int): Float {
-        val decibels = -60f + (percent.coerceIn(0, 100) * 0.6f)
+    private fun formatDecibels(dbTenths: Int): String {
+        val db = dbTenths.coerceIn(-600, 0) / 10f
+        return if (dbTenths == 0) "0 dB" else String.format(java.util.Locale.getDefault(), "%.1f dB", db)
+    }
+
+    private fun gainForDecibels(dbTenths: Int): Float {
+        val decibels = dbTenths.coerceIn(-600, 0) / 10.0
         return 10.0.pow(decibels / 20.0).toFloat().coerceIn(0f, 1f)
     }
 
