@@ -135,6 +135,11 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setOnClickListener { requestMusicAccessAndScan() }
         }, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+        root.addView(Button(this).apply {
+            text = "⌕ Поиск музыки онлайн"
+            isAllCaps = false
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity, MusicSearchActivity::class.java)) }
+        }, LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
         root.addView(space(8))
         val openVideoButton = Button(this).apply {
             text = "Открыть видео"
