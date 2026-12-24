@@ -134,7 +134,7 @@ class VioletActivity : AppCompatActivity() {
 
         historyDb = VioletHistoryDb(this)
         loadInitialHistory()
-        if (historyDb.messageCount() == 0) {
+        if (historyDb.messageCount() == 0L) {
             addMessage("Violet", "Привет! Я Violet. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
         }
         refreshServerStatus()
