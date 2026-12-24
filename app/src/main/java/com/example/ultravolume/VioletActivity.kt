@@ -52,8 +52,13 @@ class VioletActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
         }
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.violet_avatar)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Аватар Violet"
+        }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(12) })
         header.addView(TextView(this).apply {
-            text = "Вайолет"
+            text = "Violet"
             textSize = 25f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(0xFFFFFFFF.toInt())
@@ -104,7 +109,7 @@ class VioletActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, 0)
         }
         input = EditText(this).apply {
-            hint = "Напиши Вайолет..."
+            hint = "Напиши Violet..."
             setSingleLine(true)
             filters = arrayOf(InputFilter.LengthFilter(2000))
             imeOptions = EditorInfo.IME_ACTION_SEND
@@ -129,7 +134,7 @@ class VioletActivity : AppCompatActivity() {
         historyDb = VioletHistoryDb(this)
         loadInitialHistory()
         if (historyDb.messageCount() == 0) {
-            addMessage("Вайолет", "Привет! Я Вайолет. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
+            addMessage("Violet", "Привет! Я Violet. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
         }
         refreshServerStatus()
 
@@ -175,7 +180,7 @@ class VioletActivity : AppCompatActivity() {
         fields.addView(TextView(this).apply { text = "Токен из файла .env на компьютере"; setTextColor(0xFFB7A9C8.toInt()) })
         fields.addView(tokenInput)
         AlertDialog.Builder(this)
-            .setTitle("Подключение Вайолет")
+            .setTitle("Подключение Violet")
             .setMessage("Укажи локальный адрес компьютера и тот же токен, который задан в VIOLET_LOCAL_TOKEN.")
             .setView(fields)
             .setNegativeButton("Отмена", null)
@@ -193,7 +198,7 @@ class VioletActivity : AppCompatActivity() {
                     .putString("local_token", tokenInput.text.toString().trim())
                     .apply()
                 refreshServerStatus()
-                addMessage("Вайолет", "Настройки локального сервера сохранены. Нажми «Проверить» в настройках, чтобы проверить связь.", false)
+                addMessage("Violet", "Настройки локального сервера сохранены. Нажми «Проверить» в настройках, чтобы проверить связь.", false)
             }
             .show()
     }
@@ -201,7 +206,7 @@ class VioletActivity : AppCompatActivity() {
     private fun checkServer() {
         val base = violetPrefs.getString("base_url", "").orEmpty()
         if (base.isBlank()) {
-            addMessage("Вайолет", "Сначала укажи адрес компьютера.", false)
+            addMessage("Violet", "Сначала укажи адрес компьютера.", false)
             return
         }
         status.text = "Проверяю локальный сервер…"
@@ -217,16 +222,16 @@ class VioletActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (code in 200..299) {
                         status.text = "Локальный сервер доступен"
-                        addMessage("Вайолет", "Связь с компьютером установлена. Можно задавать вопросы.", false)
+                        addMessage("Violet", "Связь с компьютером установлена. Можно задавать вопросы.", false)
                     } else {
                         status.text = "Сервер ответил с ошибкой: $code"
-                        addMessage("Вайолет", "Проверка сервера завершилась с кодом $code.", false)
+                        addMessage("Violet", "Проверка сервера завершилась с кодом $code.", false)
                     }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
                     status.text = "Не удалось связаться с сервером"
-                    addMessage("Вайолет", "Не вижу сервер. Проверь, что он запущен, адрес IP верный и телефон с компьютером подключены к одной Wi-Fi-сети.", false)
+                    addMessage("Violet", "Не вижу сервер. Проверь, что он запущен, адрес IP верный и телефон с компьютером подключены к одной Wi-Fi-сети.", false)
                 }
             } finally {
                 connection?.disconnect()
@@ -287,20 +292,20 @@ class VioletActivity : AppCompatActivity() {
             q.contains("помощ") || q.contains("что уме") -> "Я управляю воспроизведением и могу вести свободный диалог через настроенный локальный сервер. Для подключения нажми «Сервер»."
             else -> null
         }
-        if (reply != null) addMessage("Вайолет", reply, false) else sendToServer(message)
+        if (reply != null) addMessage("Violet", reply, false) else sendToServer(message)
     }
 
     private fun sendToServer(message: String) {
         val base = violetPrefs.getString("base_url", "").orEmpty()
         val localToken = violetPrefs.getString("local_token", "").orEmpty()
         if (base.isBlank() || localToken.isBlank()) {
-            addMessage("Вайолет", "Чтобы ответить на такой вопрос, сначала настрой локальный сервер: нажми «Сервер» и укажи адрес компьютера и токен.", false)
+            addMessage("Violet", "Чтобы ответить на такой вопрос, сначала настрой локальный сервер: нажми «Сервер» и укажи адрес компьютера и токен.", false)
             return
         }
         requestInProgress = true
         input.isEnabled = false
         sendButton.isEnabled = false
-        status.text = "Вайолет думает…"
+        status.text = "Violet думает…"
         Thread {
             var connection: HttpURLConnection? = null
             try {
@@ -335,8 +340,8 @@ class VioletActivity : AppCompatActivity() {
                     requestInProgress = false
                     input.isEnabled = true
                     sendButton.isEnabled = true
-                    status.text = "Вайолет подключена к локальному ИИ"
-                    addMessage("Вайолет", answer, false)
+                    status.text = "Violet подключена к локальному ИИ"
+                    addMessage("Violet", answer, false)
                 }
             } catch (e: Exception) {
                 val explanation = e.message?.takeIf { it.isNotBlank() }
@@ -346,7 +351,7 @@ class VioletActivity : AppCompatActivity() {
                     input.isEnabled = true
                     sendButton.isEnabled = true
                     status.text = "Не удалось получить ответ"
-                    addMessage("Вайолет", explanation, false)
+                    addMessage("Violet", explanation, false)
                 }
             } finally {
                 connection?.disconnect()
