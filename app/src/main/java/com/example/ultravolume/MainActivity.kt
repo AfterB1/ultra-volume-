@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startActivity(android.content.Intent(this@MainActivity, MusicSearchActivity::class.java)) }
         }, LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
         root.addView(Button(this).apply {
-            text = "✦ Вайолет — ИИ-помощник"
+            text = "✦ Violet — ИИ-помощник"
             isAllCaps = false
             setOnClickListener { startActivity(android.content.Intent(this@MainActivity, VioletActivity::class.java)) }
         }, LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
@@ -610,7 +610,7 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
         page.addView(space(10))
         page.addView(Button(this).apply {
-            text = "✦ Вайолет — ИИ-помощник"
+            text = "✦ Violet — ИИ-помощник"
             isAllCaps = false
             setOnClickListener { startActivity(android.content.Intent(this@MainActivity, VioletActivity::class.java)) }
         }, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
