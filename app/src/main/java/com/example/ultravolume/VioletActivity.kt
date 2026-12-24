@@ -2,6 +2,9 @@ package com.example.ultravolume
 
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.text.InputType
 import android.text.InputFilter
@@ -27,6 +30,9 @@ class VioletActivity : AppCompatActivity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
     private lateinit var sendButton: Button
+    private lateinit var historyButton: Button
+    private lateinit var historyDb: VioletHistoryDb
+    private var firstVisibleMessageId = Long.MAX_VALUE
     private var requestInProgress = false
     private var player: MediaController? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
@@ -71,6 +77,13 @@ class VioletActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
+        historyButton = Button(this).apply {
+            text = "Загрузить предыдущие сообщения"
+            isAllCaps = false
+            visibility = android.view.View.GONE
+            setOnClickListener { loadOlderMessages() }
+        }
+        messages.addView(historyButton, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
         scroll.addView(messages)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -113,7 +126,11 @@ class VioletActivity : AppCompatActivity() {
         setContentView(root)
         style(root)
 
-        addMessage("Вайолет", "Привет! Я Вайолет. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
+        historyDb = VioletHistoryDb(this)
+        loadInitialHistory()
+        if (historyDb.messageCount() == 0) {
+            addMessage("Вайолет", "Привет! Я Вайолет. Могу управлять музыкальным плеером, а после настройки локального сервера смогу отвечать на обычные вопросы.", false)
+        }
         refreshServerStatus()
 
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
@@ -337,32 +354,125 @@ class VioletActivity : AppCompatActivity() {
         }.start()
     }
 
+    private data class HistoryMessage(val id: Long, val author: String, val body: String, val fromUser: Boolean)
+
+    private fun loadInitialHistory() {
+        val batch = historyDb.loadLatest(50)
+        batch.forEach { renderMessage(it, messages.childCount) }
+        firstVisibleMessageId = batch.firstOrNull()?.id ?: Long.MAX_VALUE
+        updateHistoryButton()
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun loadOlderMessages() {
+        val oldHeight = messages.height
+        val oldScrollY = scroll.scrollY
+        val batch = historyDb.loadBefore(firstVisibleMessageId, 50)
+        if (batch.isEmpty()) {
+            historyButton.visibility = android.view.View.GONE
+            return
+        }
+        batch.forEachIndexed { index, item -> renderMessage(item, index + 1) }
+        firstVisibleMessageId = batch.first().id
+        updateHistoryButton()
+        scroll.post {
+            val addedHeight = messages.height - oldHeight
+            scroll.scrollTo(0, oldScrollY + addedHeight)
+        }
+    }
+
+    private fun updateHistoryButton() {
+        historyButton.visibility =
+            if (historyDb.hasOlderThan(firstVisibleMessageId)) android.view.View.VISIBLE
+            else android.view.View.GONE
+    }
+
     private fun addMessage(author: String, body: String, fromUser: Boolean) {
+        val id = historyDb.insert(author, body, fromUser)
+        val item = HistoryMessage(id, author, body, fromUser)
+        renderMessage(item, messages.childCount)
+        if (firstVisibleMessageId == Long.MAX_VALUE) firstVisibleMessageId = id
+        updateHistoryButton()
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun renderMessage(item: HistoryMessage, index: Int) {
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(9), dp(13), dp(9))
-            setBackgroundColor(if (fromUser) 0xFF6536A0.toInt() else 0xFF291B38.toInt())
+            setBackgroundColor(if (item.fromUser) 0xFF6536A0.toInt() else 0xFF291B38.toInt())
         }
         bubble.addView(TextView(this).apply {
-            text = author
+            text = item.author
             textSize = 11f
             setTextColor(0xFFD8BFFF.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         bubble.addView(TextView(this).apply {
-            text = body
+            text = item.body
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
         })
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = if (fromUser) Gravity.END else Gravity.START
+            gravity = if (item.fromUser) Gravity.END else Gravity.START
             setPadding(0, dp(5), 0, dp(5))
             addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.78f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        messages.addView(row)
-        while (messages.childCount > 80) messages.removeViewAt(0)
-        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        messages.addView(row, index.coerceIn(1, messages.childCount))
+    }
+
+    private class VioletHistoryDb(context: android.content.Context) :
+        SQLiteOpenHelper(context, "violet_history.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL, body TEXT NOT NULL, from_user INTEGER NOT NULL, created_at INTEGER NOT NULL)")
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+        fun insert(author: String, body: String, fromUser: Boolean): Long {
+            val values = ContentValues().apply {
+                put("author", author)
+                put("body", body)
+                put("from_user", if (fromUser) 1 else 0)
+                put("created_at", System.currentTimeMillis())
+            }
+            return writableDatabase.insert("messages", null, values)
+        }
+
+        fun messageCount(): Long {
+            readableDatabase.rawQuery("SELECT COUNT(*) FROM messages", null).use {
+                return if (it.moveToFirst()) it.getLong(0) else 0L
+            }
+        }
+
+        fun loadLatest(limit: Int): List<HistoryMessage> =
+            queryMessages("SELECT id, author, body, from_user FROM messages ORDER BY id DESC LIMIT ?", arrayOf(limit.toString()), true)
+
+        fun loadBefore(beforeId: Long, limit: Int): List<HistoryMessage> =
+            queryMessages("SELECT id, author, body, from_user FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?", arrayOf(beforeId.toString(), limit.toString()), true)
+
+        fun hasOlderThan(beforeId: Long): Boolean {
+            readableDatabase.rawQuery("SELECT 1 FROM messages WHERE id < ? LIMIT 1", arrayOf(beforeId.toString())).use {
+                return it.moveToFirst()
+            }
+        }
+
+        private fun queryMessages(sql: String, args: Array<String>, reverse: Boolean): List<HistoryMessage> {
+            val result = mutableListOf<HistoryMessage>()
+            readableDatabase.rawQuery(sql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result.add(HistoryMessage(
+                        cursor.getLong(0),
+                        cursor.getString(1),
+                        cursor.getString(2),
+                        cursor.getInt(3) == 1
+                    ))
+                }
+            }
+            if (reverse) result.reverse()
+            return result
+        }
     }
 
     private fun style(view: android.view.View) {
@@ -389,6 +499,7 @@ class VioletActivity : AppCompatActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         player = null
+        if (::historyDb.isInitialized) historyDb.close()
         super.onDestroy()
     }
 }
