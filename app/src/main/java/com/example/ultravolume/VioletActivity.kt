@@ -325,7 +325,7 @@ class VioletActivity : AppCompatActivity() {
                         code == 503 && detail.contains("token", true) -> "Локальный токен на компьютере не настроен. Заполни VIOLET_LOCAL_TOKEN в .env и перезапусти сервер."
                         code == 503 && detail.contains("API key", true) -> "На компьютере не задан OPENAI_API_KEY. Проверь .env и перезапусти сервер."
                         code == 502 -> "Сервер связался с ИИ-провайдером, но тот отклонил запрос. Проверь действительность API-ключа, доступ к модели и настройки оплаты."
-                        else -> "Сервер вернул HTTP $code" + if (detail.isNotBlank()) ": $detail." else "."
+                        else -> "Сервер вернул HTTP $code" + (if (detail.isNotBlank()) ": $detail." else ".")
                     }
                     throw IllegalStateException(explanation)
                 }
