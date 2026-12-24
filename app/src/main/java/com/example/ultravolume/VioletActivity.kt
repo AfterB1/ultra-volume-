@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.os.Bundle
 import android.text.InputType
+import android.text.InputFilter
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -25,6 +26,8 @@ class VioletActivity : AppCompatActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var status: TextView
+    private lateinit var sendButton: Button
+    private var requestInProgress = false
     private var player: MediaController? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private val violetPrefs by lazy { getSharedPreferences("violet_server", MODE_PRIVATE) }
@@ -90,6 +93,7 @@ class VioletActivity : AppCompatActivity() {
         input = EditText(this).apply {
             hint = "Напиши Вайолет..."
             setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(2000))
             imeOptions = EditorInfo.IME_ACTION_SEND
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFFB7A9C8.toInt())
@@ -99,11 +103,12 @@ class VioletActivity : AppCompatActivity() {
             }
         }
         composer.addView(input, LinearLayout.LayoutParams(0, dp(54), 1f))
-        composer.addView(Button(this).apply {
+        sendButton = Button(this).apply {
             text = "➤"
             contentDescription = "Отправить сообщение"
             setOnClickListener { sendCurrentMessage() }
-        }, LinearLayout.LayoutParams(dp(54), dp(50)))
+        }
+        composer.addView(sendButton, LinearLayout.LayoutParams(dp(54), dp(50)))
         root.addView(composer)
         setContentView(root)
         style(root)
@@ -213,6 +218,7 @@ class VioletActivity : AppCompatActivity() {
     }
 
     private fun sendCurrentMessage() {
+        if (requestInProgress) return
         val message = input.text.toString().trim()
         if (message.isEmpty()) return
         input.setText("")
@@ -274,6 +280,9 @@ class VioletActivity : AppCompatActivity() {
             addMessage("Вайолет", "Чтобы ответить на такой вопрос, сначала настрой локальный сервер: нажми «Сервер» и укажи адрес компьютера и токен.", false)
             return
         }
+        requestInProgress = true
+        input.isEnabled = false
+        sendButton.isEnabled = false
         status.text = "Вайолет думает…"
         Thread {
             var connection: HttpURLConnection? = null
@@ -292,17 +301,35 @@ class VioletActivity : AppCompatActivity() {
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                if (code !in 200..299) {
+                    val detail = try { JSONObject(body).optString("detail") } catch (_: Exception) { "" }
+                    val explanation = when {
+                        code == 401 -> "Локальный токен не совпадает. Сверь VIOLET_LOCAL_TOKEN в .env с токеном в настройках приложения."
+                        code == 503 && detail.contains("token", true) -> "Локальный токен на компьютере не настроен. Заполни VIOLET_LOCAL_TOKEN в .env и перезапусти сервер."
+                        code == 503 && detail.contains("API key", true) -> "На компьютере не задан OPENAI_API_KEY. Проверь .env и перезапусти сервер."
+                        code == 502 -> "Сервер связался с ИИ-провайдером, но тот отклонил запрос. Проверь действительность API-ключа, доступ к модели и настройки оплаты."
+                        else -> "Сервер вернул HTTP $code\${if (detail.isNotBlank()) ": $detail" else ""}."
+                    }
+                    throw IllegalStateException(explanation)
+                }
                 val answer = JSONObject(body).optString("reply").trim()
-                if (answer.isBlank()) throw IllegalStateException("Empty response")
+                if (answer.isBlank()) throw IllegalStateException("Сервер вернул пустой ответ.")
                 runOnUiThread {
+                    requestInProgress = false
+                    input.isEnabled = true
+                    sendButton.isEnabled = true
                     status.text = "Вайолет подключена к локальному ИИ"
                     addMessage("Вайолет", answer, false)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                val explanation = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Не удалось связаться с сервером. Проверь Wi-Fi и адрес компьютера."
                 runOnUiThread {
-                    status.text = "Ошибка соединения с ИИ-сервером"
-                    addMessage("Вайолет", "Не получилось получить ответ. Проверь адрес, токен, подключение к Wi-Fi и работу сервера на компьютере.", false)
+                    requestInProgress = false
+                    input.isEnabled = true
+                    sendButton.isEnabled = true
+                    status.text = "Не удалось получить ответ"
+                    addMessage("Вайолет", explanation, false)
                 }
             } finally {
                 connection?.disconnect()
@@ -334,6 +361,7 @@ class VioletActivity : AppCompatActivity() {
             addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.78f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         messages.addView(row)
+        while (messages.childCount > 80) messages.removeViewAt(0)
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
