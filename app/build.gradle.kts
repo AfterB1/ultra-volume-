@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.ultravolume"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0-experimental"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 }
 
